@@ -120,7 +120,7 @@
   const qIso = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(...ISO.R, 0, ...ISO.U, 0, ...ISO.V, 0, 0, 0, 0, 1)); pG.quaternion.copy(qIso); let pz = 1;
   const wipe = g => { while (g.children.length) { const o = g.children[0]; g.remove(o); o.traverse(x => { x.geometry?.dispose(); x.material?.dispose(); }); } }, m4 = (M, p) => new THREE.Matrix4().set(M[0][0], M[1][0], M[2][0], p[0], M[0][1], M[1][1], M[2][1], p[1], M[0][2], M[1][2], M[2][2], p[2], 0, 0, 0, 1);
   const size = (r, el) => { const w = el.clientWidth, h = el.clientHeight; if (r && w && h) { const s = r.getSize(new THREE.Vector2()); if (s.x !== w || s.y !== h) r.setSize(w, h, false); } return [w || 1, h || 1]; };
-  const tune = (g, w, h, z) => g.traverse(o => { if (o.material?.isLineMaterial) { o.material.resolution.set(w, h); o.material.linewidth = Math.max(o.userData.min || 0, S.line * z); } else if (o.isMesh && o.material) o.material.polygonOffsetFactor = 1 + S.line * z * .75; });
+  const tune = (g, w, h, z) => g.traverse(o => { if (o.material?.isLineMaterial) { o.material.resolution.set(w, h); o.material.linewidth = Math.max(o.userData.min || 1, S.line * z); } else if (o.isMesh && o.material) o.material.polygonOffsetFactor = 1 + S.line * z * .75; });
   function drawPv(re = true) {
     if (!pR) return; const c = card(), [w, h] = size(pR, $('pv')), b = geom(c).box; if (re) { wipe(pG); pG.add(Solid.mesh(c, I3)); }
     pG.children.filter(x => x.isLineSegments2).forEach(x => { pG.remove(x); x.geometry.dispose(); x.material.dispose(); }); if (S.line > 0) { const V = new THREE.Vector3(0, 0, 1).applyQuaternion(pG.quaternion.clone().invert()).toArray(); pG.add(Solid.lines(c, I3, V, 0x111111)); }
@@ -138,7 +138,7 @@
     const [w, h] = size(iR, iso); if (auto && iso.clientWidth) { fit(); auto = false; }
     if (iR) { if (re) build(); else iG.children.forEach(g => { const it = S.items.find(i => i.id === g.userData.id); if (it) g.matrix.copy(m4(it.M, it.p)); }); isoCam(w, h); tune(iG, w, h, cam.z); iR.render(iS, iC); }
     const R = 180, d = []; const ln = (p, q) => { const a = scr(p), b = scr(q); return `M${a.map(r1)}L${b.map(r1)}`; }; for (let i = -R; i <= R; i += 20) d.push(ln([i, 0, -R], [i, 0, R]), ln([-R, 0, i], [R, 0, i]));
-    $('grid').innerHTML = `<path d="${d.join('')}" stroke="#D2D2D2" stroke-width="1"/><path d="${[[-R, -R], [-R, R], [R, -R]].map(([x, z]) => ln([x, 0, z], [x, 250, z])).join('')}" stroke="#E2E2E2" stroke-width="1.2"/>`; drawOver();
+    $('grid').innerHTML = `<path d="${d.join('')}" stroke="#D2D2D2" stroke-width="1"/><path d="${[[-R, -R], [-R, R], [R, -R]].map(([x, z]) => scr([x, 0, z]).map(r1)).filter(p => p[1] > 0).map(p => `M${p}V-20`).join('')}" stroke="#E2E2E2" stroke-width="1.2"/>`; drawOver();
   }
   const prim = () => S.items.find(i => i.id === picked[picked.length - 1]); let isoMsg = null, isoT = 0; const tell = t => { isoMsg = t; clearTimeout(isoT); isoT = setTimeout(() => { isoMsg = null; drawOver(); }, 5000); drawOver(); };
   function drawOver() {
