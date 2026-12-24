@@ -31,15 +31,19 @@ const Asm = (() => {
   }
   function links(items) { // 目前真正插在一起的切口
     const all = items.map(slots), out = [];
-    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) for (const a of all[i]) for (const b of all[j]) if (dot(a.d, b.d) < -.9999 && Math.abs(dot(a.n, b.n)) < .01 && Math.hypot(...add(a.f, b.f, -1)) < .05) out.push({ a: items[i].id, sa: a.id, b: items[j].id, sb: b.id });
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) for (const a of all[i]) for (const b of all[j]) if (dot(a.d, b.d) < -.9999 && Math.abs(dot(a.n, b.n)) < .01) { // 沿插接軸可以部分抽出：t 是抽出的距離，0 為插到底
+      const v = add(a.f, b.f, -1), t = -dot(v, b.d), max = a.depth + b.depth; if (t > -.05 && t < max - .2 && Math.hypot(...add(v, b.d, t)) < .05) out.push({ a: items[i].id, sa: a.id, b: items[j].id, sb: b.id, t: Math.max(0, t), max });
+    }
     return out;
   }
+  /* 拿掉這個插接後，仍和 id 連在一起的卡片。若繞一圈又連回對方，回傳 null */
+  function branch(L, link, id) { const seen = new Set([id]), q = [id], other = link.a === id ? link.b : link.a; while (q.length) { const x = q.pop(); for (const l of L) if (l !== link) { const y = l.a === x ? l.b : l.b === x ? l.a : null; if (y && !seen.has(y)) { seen.add(y); q.push(y); } } } return seen.has(other) ? null : seen; }
   function relink(items, L, D) { // 卡片或厚度改變後，沿插接關係重新對位
     const by = Object.fromEntries(items.map(i => [i.id, i])), done = new Set();
     for (const k in D) { const [i, id] = k.split('|'), c = by[i] && cardOf(by[i]), s = c?.slots.find(s => s.id === id); if (s) Geo.aim(c, s, D[k]); }
     for (const root of items) {
       if (done.has(root.id)) continue; done.add(root.id); const q = [root.id];
-      while (q.length) { const id = q.shift(); for (const l of L) { const [me, ms, ot, os] = l.a === id ? [l.a, l.sa, l.b, l.sb] : l.b === id ? [l.b, l.sb, l.a, l.sa] : []; if (!me || done.has(ot) || !by[ot]) continue; const B = by[me], A = by[ot], kb = geom(cardOf(B)).slots.findIndex(s => s.id === ms), ka = geom(cardOf(A)).slots.findIndex(s => s.id === os); if (ka < 0 || kb < 0) continue; mate(A, ka, B, kb); done.add(ot); q.push(ot); } }
+      while (q.length) { const id = q.shift(); for (const l of L) { const [me, ms, ot, os] = l.a === id ? [l.a, l.sa, l.b, l.sb] : l.b === id ? [l.b, l.sb, l.a, l.sa] : []; if (!me || done.has(ot) || !by[ot]) continue; const B = by[me], A = by[ot], kb = geom(cardOf(B)).slots.findIndex(s => s.id === ms), ka = geom(cardOf(A)).slots.findIndex(s => s.id === os); if (ka < 0 || kb < 0) continue; mate(A, ka, B, kb); if (l.t > .05) A.p = add(A.p, slots(B)[kb].d, -Math.min(l.t, slots(A)[ka].depth + slots(B)[kb].depth - 1)); done.add(ot); q.push(ot); } }
     }
   }
   function sect(it, axis, val, e) { const x = []; for (const p of geom(cardOf(it)).polys) for (const r of p) { const w = r.map(q => add(app(it.M, [q[0], q[1], 0]), it.p)).map(q => [dot(q, axis), dot(q, e)]); w.forEach((a, i) => { const b = w[(i + 1) % w.length]; if ((a[0] > val) !== (b[0] > val)) x.push(a[1] + (b[1] - a[1]) * (val - a[0]) / (b[0] - a[0])); }); } return x.sort((a, b) => a - b); }
@@ -50,5 +54,5 @@ const Asm = (() => {
     for (const a of ia) for (const b of ib) for (let i = 0; i + 1 < a.length; i += 2) for (let j = 0; j + 1 < b.length; j += 2) if (Math.min(a[i + 1], b[j + 1]) - Math.max(a[i], b[j]) > .1) return true;
     return false;
   }
-  return { rot, clean, axial, slots, mate, toAxis, level, angles, side, links, relink, clash, use: f => { cardOf = f; } };
+  return { rot, clean, axial, slots, mate, toAxis, level, angles, branch, side, links, relink, clash, use: f => { cardOf = f; } };
 })();
