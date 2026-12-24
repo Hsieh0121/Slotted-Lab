@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slotted Cards</title>
+<meta name="description" content="插槽卡片構成工具：繪製形狀、切口、立體化，並在等角空間組裝。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 4h10v8h4V4h10v24H18v-8h-4v8H4z' fill='%239CC4FF' stroke='%23111' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Noto+Sans+TC:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" data-view="both">
+<header>
+  <h1>Slotted Cards</h1><div class="check" aria-hidden="true"></div>
+  <label class="g"><strong>全域厚度</strong><input type="range" id="T" min="1" max="24" step="0.5"><input type="number" class="v" id="Tn" min="1" max="24" step="0.5" aria-label="全域厚度數值"></label>
+  <label class="g"><strong>框線粗細</strong><input type="range" id="line" min="0" max="8" step="0.25"><input type="number" class="v" id="linen" min="0" max="8" step="0.25" aria-label="框線粗細數值"></label>
+  <div class="hist"><button id="undo" aria-label="復原" title="復原"><svg viewBox="0 0 20 20"><path d="M7 3 3 7l4 4M3 7h9a5 5 0 0 1 0 10H7"/></svg></button><button id="redo" aria-label="重做" title="重做"><svg viewBox="0 0 20 20"><path d="m13 3 4 4-4 4M17 7H8a5 5 0 0 0 0 10h5"/></svg></button></div>
+  <div class="files">
+    <div class="pop"><button aria-expanded="false">專案檔</button><div class="menu" hidden>
+      <button data-x="json">儲存專案檔</button><button id="open">開啟專案檔</button><button id="reset">回到範例</button><button id="help">操作說明</button>
+      <label>三色分配<select id="rule"><option value="part">正面與側面</option><option value="axis">空間方向</option></select></label>
+      <label>插接間隙<input type="number" class="box" id="clear" min="0" max="5" step="0.1"></label>
+      <label>移動單位<select id="step"><option>1</option><option>5</option><option>10</option><option>20</option></select></label>
+      <p>內容自動存在這個瀏覽器。換電腦或留版本，請儲存專案檔。</p></div></div>
+    <div class="pop"><button class="blue" aria-expanded="false">匯出</button><div class="menu" hidden>
+      <button data-x="isoSvg">組裝結果 SVG</button><button data-x="isoPng">組裝結果透明 PNG</button><button data-x="flatSvg">目前卡片平面 SVG</button><button data-x="viewSvg">目前卡片立體 SVG</button></div></div>
+  </div>
+</header>
+
+<main>
+<section id="card" aria-label="卡片視窗">
+  <div class="strip lilac"><h2>卡片</h2><div class="tools" id="tools">
+    <button data-t="sel" title="V">選取</button><button data-t="free" title="P">徒手畫</button><button data-t="cut" title="K"><svg viewBox="0 0 18 18"><path d="M2 16 11 7l3 3-4 4zM11 7l4-5 1 6-2 2"/></svg>刀</button><button data-t="add" title="A">加節點</button><button id="smooth" title="S">平滑</button><button class="ex" data-ex="card" aria-label="放大卡片視窗" title="放大"><svg viewBox="0 0 18 18"><path d="M11 2h5v5M7 16H2v-5M16 2l-6 6M2 16l6-6"/></svg></button></div></div>
+  <div class="stages">
+    <div class="plan"><svg id="ed" tabindex="0" aria-label="平面輪廓編輯區"></svg><p class="tip" id="tip"></p><div class="chips" id="chips"></div></div>
+    <div class="pv" id="pv"><div class="views"><button data-pv="iso">等角</button><button data-pv="front">正面</button></div><p>拖曳自由旋轉</p></div>
+  </div>
+  <div class="panel">
+    <div class="shape"><div class="shapes" id="shapes"></div><div id="params"></div></div>
+    <div class="side">
+      <div class="cut"><h3 id="cutT">切口</h3><div id="cutP">
+        <label><span>位置</span><input type="range" id="sU" min="0" max="100"><input type="number" class="v" id="sUn" min="0" max="100" aria-label="位置數值"></label>
+        <label><span>長度</span><input type="range" id="sD" min="1" max="100" step="0.5"><input type="number" class="v" id="sDn" min="1" max="400" step="0.5" aria-label="長度數值"></label>
+        <label><span>角度</span><input type="range" id="sA" min="-60" max="60"><input type="number" class="v" id="sAn" min="-60" max="60" aria-label="角度數值"></label>
+        <div class="fol"><label><input type="checkbox" id="sL">寬度跟隨厚度</label><input type="number" class="box" id="sW" min="0.5" max="80" step="0.5" aria-label="切口寬度"></div>
+        <div class="mini"><button id="sAll">套用全部</button><button id="sBake">轉成節點</button><button id="sDel">刪除</button></div></div>
+        <p id="cutE">選「刀」，點輪廓就會切開。點選現有切口可調整。</p></div>
+      <div class="col"><h3>三色</h3><div class="cols"><label><input type="color" id="c0">亮部</label><label><input type="color" id="c1">主色</label><label><input type="color" id="c2">暗部</label></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="space" aria-label="等角空間">
+  <div class="strip pink"><h2>等角空間</h2><div class="tools"><button id="mate" aria-pressed="false" title="M">點槽插接</button><button id="snap" aria-pressed="true">自動吸附</button><button id="fit" title="F">全部入鏡</button><button class="ex" data-ex="space" aria-label="放大等角空間" title="放大"><svg viewBox="0 0 18 18"><path d="M11 2h5v5M7 16H2v-5M16 2l-6 6M2 16l6-6"/></svg></button></div></div>
+  <div id="iso" tabindex="0"><svg id="grid" aria-hidden="true"></svg><svg id="over"></svg><p class="tip" id="msg" role="status"></p>
+    <div id="flip" role="group" aria-label="翻轉與換邊"><strong>翻轉</strong><button data-f="up" aria-label="向上翻"><svg viewBox="0 0 20 20"><path d="M10 17V4M4 10l6-6 6 6"/></svg></button><button data-f="roll" aria-label="平面內轉 90 度" title="平面內轉 90 度"><svg viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-2-4.5M15 2v4h-4"/></svg></button><button data-f="left" aria-label="向左翻"><svg viewBox="0 0 20 20"><path d="M17 10H4M10 4l-6 6 6 6"/></svg></button><button data-f="down" aria-label="向下翻"><svg viewBox="0 0 20 20"><path d="M10 3v13M4 10l6 6 6-6"/></svg></button><button data-f="right" aria-label="向右翻"><svg viewBox="0 0 20 20"><path d="M3 10h13M10 4l6 6-6 6"/></svg></button><button class="green" data-f="side">換邊</button></div>
+    <div id="item" hidden></div></div>
+</section>
+</main>
+
+<footer>
+  <div class="lt"><div><h2>卡片庫</h2><span id="libN"></span></div><div class="lb"><div class="pop up"><button class="coral" aria-expanded="false">＋ 新增</button><div class="menu" id="newM" hidden></div></div><button id="imp">匯入 SVG</button></div></div>
+  <div id="cards"></div>
+</footer>
+</div>
+<input type="file" id="svgF" accept=".svg,image/svg+xml" multiple hidden><input type="file" id="jsonF" accept=".json,application/json" hidden>
+<dialog id="dlg"><div id="dlgB"></div><button id="dlgO">關閉</button></dialog>
+<div id="drop" hidden>放開以匯入 SVG 或專案檔</div>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/three-lines.js"></script>
+<script src="vendor/polygon-clipping.umd.min.js"></script>
+<script src="js/geometry.js"></script>
+<script src="js/solid.js"></script>
+<script src="js/assembly.js"></script>
+<script src="js/import-svg.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
