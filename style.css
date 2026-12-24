@@ -70,6 +70,7 @@ footer{display:flex;border-top:var(--b)}
 #cards{flex:1;display:flex;gap:19px;overflow-x:auto;padding:12px 26px 16px 22px;scrollbar-width:thin}
 .c{flex:0 0 196px;display:flex;flex-direction:column;cursor:grab;position:relative;outline-offset:7px}
 .c .tab{width:92px;height:19px;margin-left:9px;border:var(--b);border-bottom:0;border-radius:3px 3px 0 0;flex:none}
+.c[data-on=true] .bd{background:#E6F0FF!important}.c>input{position:absolute;right:9px;top:-1px;width:17px;height:17px;cursor:pointer}
 .c .bd{flex:1;min-height:0;border:var(--b);border-radius:3px;background:#fff;padding:8px 10px;display:flex;gap:9px;margin:0 6px 6px 0}.c[aria-current=true] .bd{background:#F3E9FA}
 .c svg.th,.c .th svg{width:100%;height:100%}.c .th{width:66px;flex:none}.c .tx{flex:1;display:flex;flex-direction:column;font-size:13px;line-height:1.45}.c .tx b{font-size:15px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c .tx span{white-space:nowrap}
 .sw{margin-top:auto;display:flex;height:18px;border:var(--b);border-radius:3px;overflow:hidden}.sw i{flex:1}
