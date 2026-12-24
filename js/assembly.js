@@ -10,10 +10,15 @@ const Asm = (() => {
   /* 讓 A 的切口插入 B 的切口：槽口相對、兩面垂直、槽底相接 */
   function mate(A, ka, B, kb) {
     const b = slots(B)[kb], a = geom(cardOf(A)).slots[ka]; if (!a || !b) return '找不到切口';
-    if (!axial(b.d)) return '目標切口沒有對齊空間軸。先選目標卡片，按「換邊」';
+    if (!axial(b.d)) return straighten(B, b.id) ? mate(A, ka, B, kb) : '目標切口無法對齊空間軸';
     let n = cross(b.n, b.d); if (dot(n, A.M[2]) < 0) n = mul(n, -1); const D = mul(b.d, -1), P = cross(n, D), [c, s] = a.d;
     A.M = clean([add(mul(D, c), P, -s), add(mul(D, s), P, c), n]); A.p = [0, 0, 0]; A.p = add(b.f, slots(A)[ka].f, -1); return '';
   }
+  /* 把切口轉到最近的空間軸，斜邊上的切口才能插接 */
+  const toAxis = v => { const q = v.map(Math.abs), i = q.indexOf(Math.max(...q)), a = [0, 0, 0]; a[i] = Math.sign(v[i]); return a; };
+  function straighten(it, id) { const c = cardOf(it), s = c.slots.find(s => s.id === id), d = toAxis(slots(it).find(x => x.id === id).d); return Geo.aim(c, s, Math.atan2(dot(d, it.M[1]), dot(d, it.M[0]))); }
+  /* 插接中的切口方向。卡片變形時，切口隨輪廓移動，方向保持不變 */
+  function angles(items, L) { const D = {}; for (const l of L) for (const [i, s] of [[l.a, l.sa], [l.b, l.sb]]) { const it = items.find(x => x.id === i), g = it && geom(cardOf(it)).slots.find(x => x.id === s); if (g) D[i + '|' + s] = Math.atan2(g.d[1], g.d[0]); } return D; }
   /* 換邊：在卡片自己的平面內轉到下一個切口對齊軸線 */
   function side(it) {
     const a = geom(cardOf(it)).slots.map(s => Math.atan2(s.d[1], s.d[0])); if (!a.length) return false;
@@ -26,11 +31,12 @@ const Asm = (() => {
     for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) for (const a of all[i]) for (const b of all[j]) if (dot(a.d, b.d) < -.9999 && Math.abs(dot(a.n, b.n)) < .01 && Math.hypot(...add(a.f, b.f, -1)) < .05) out.push({ a: items[i].id, sa: a.id, b: items[j].id, sb: b.id });
     return out;
   }
-  function relink(items, L) { // 卡片或厚度改變後，沿插接關係重新對位
+  function relink(items, L, D) { // 卡片或厚度改變後，沿插接關係重新對位
     const by = Object.fromEntries(items.map(i => [i.id, i])), done = new Set();
+    for (const k in D) { const [i, id] = k.split('|'), c = by[i] && cardOf(by[i]), s = c?.slots.find(s => s.id === id); if (s) Geo.aim(c, s, D[k]); }
     for (const root of items) {
       if (done.has(root.id)) continue; done.add(root.id); const q = [root.id];
-      while (q.length) { const id = q.shift(); for (const l of L) { const [me, ms, ot, os] = l.a === id ? [l.a, l.sa, l.b, l.sb] : l.b === id ? [l.b, l.sb, l.a, l.sa] : []; if (!me || done.has(ot) || !by[ot]) continue; const B = by[me], A = by[ot], kb = geom(cardOf(B)).slots.findIndex(s => s.id === ms), ka = geom(cardOf(A)).slots.findIndex(s => s.id === os); if (ka < 0 || kb < 0) continue; if (mate(A, ka, B, kb)) A.p = add(A.p, add(slots(B)[kb].f, slots(A)[ka].f, -1)); done.add(ot); q.push(ot); } }
+      while (q.length) { const id = q.shift(); for (const l of L) { const [me, ms, ot, os] = l.a === id ? [l.a, l.sa, l.b, l.sb] : l.b === id ? [l.b, l.sb, l.a, l.sa] : []; if (!me || done.has(ot) || !by[ot]) continue; const B = by[me], A = by[ot], kb = geom(cardOf(B)).slots.findIndex(s => s.id === ms), ka = geom(cardOf(A)).slots.findIndex(s => s.id === os); if (ka < 0 || kb < 0) continue; A.p = add(A.p, add(slots(B)[kb].f, slots(A)[ka].f, -1)); done.add(ot); q.push(ot); } }
     }
   }
   function sect(it, axis, val, e) { const x = []; for (const p of geom(cardOf(it)).polys) for (const r of p) { const w = r.map(q => add(app(it.M, [q[0], q[1], 0]), it.p)).map(q => [dot(q, axis), dot(q, e)]); w.forEach((a, i) => { const b = w[(i + 1) % w.length]; if ((a[0] > val) !== (b[0] > val)) x.push(a[1] + (b[1] - a[1]) * (val - a[0]) / (b[0] - a[0])); }); } return x.sort((a, b) => a - b); }
@@ -41,5 +47,5 @@ const Asm = (() => {
     for (const a of ia) for (const b of ib) for (let i = 0; i + 1 < a.length; i += 2) for (let j = 0; j + 1 < b.length; j += 2) if (Math.min(a[i + 1], b[j + 1]) - Math.max(a[i], b[j]) > .1) return true;
     return false;
   }
-  return { rot, clean, axial, slots, mate, side, links, relink, clash, use: f => { cardOf = f; } };
+  return { rot, clean, axial, slots, mate, toAxis, straighten, angles, side, links, relink, clash, use: f => { cardOf = f; } };
 })();

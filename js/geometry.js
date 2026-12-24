@@ -134,19 +134,25 @@ const Geo = (() => {
   const defDepth = c => { const [w, h] = size([c.rings[0]]), d = Math.round(.28 * Math.min(w, h)); return c.edited ? d : Math.min(d, cap(c, defCount(c.shape, c.par))); };
   const defCount = (shape, q) => shape === 'circle' ? 4 : shape === 'square' ? 4 : shape === 'triangle' ? 3 : shape === 'polygon' ? q.sides : 0;
   function spread(c, n) { // 平均分配 n 個切口
-    const g = make(c.shape, c.par), d = Math.min(c.slots[0]?.depth || defDepth(c), cap(c, n)); c.slots = [];
-    if (c.shape === 'circle') { for (let i = 0; i < n; i++) { const t = Math.PI / 2 + i * 2 * Math.PI / n, h = nearest([g.ring], rayHit(g.ring, [Math.cos(t) * c.par.w, Math.sin(t) * c.par.h])); c.slots.push(newSlot(0, h.k, h.u, d)); } return c; }
+    const g = make(c.shape, c.par), old = c.slots.map(s => ({ id: s.id, w: s.w, m: c.rings[s.c] ? slotGeo(c, s).m : [0, 0] })), done = () => { inherit(old, c); return c; }, d = Math.min(c.slots[0]?.depth || defDepth(c), cap(c, n)); c.slots = [];
+    if (c.shape === 'circle') { for (let i = 0; i < n; i++) { const t = Math.PI / 2 + i * 2 * Math.PI / n, h = nearest([g.ring], rayHit(g.ring, [Math.cos(t) * c.par.w, Math.sin(t) * c.par.h])); c.slots.push(newSlot(0, h.k, h.u, d)); } return done(); }
     const star = c.shape === 'polygon' && c.par.inner > 0, S = star ? c.par.sides : g.sides.length, cnt = Array(S).fill(Math.floor(n / S)), r = n % S;
     for (let i = 0; i < r; i++) cnt[Math.round(i * S / r) % S]++;
     cnt.forEach((m, j) => { for (let i = 0; i < m; i++) { if (star) { if (i === 0) { const v = g.verts[2 * j + 1]; c.slots.push(newSlot(0, v.k, v.u, d)); } else c.slots.push(newSlot(0, g.sides[2 * j + (i % 2)], .5, d)); } else c.slots.push(newSlot(0, g.sides[j], (i + 1) / (m + 1), d)); } });
-    return c;
+    return done();
+  }
+  /* 切口重新產生時，沿用方位最接近的舊切口身分，插接關係才不會斷 */
+  function inherit(old, c) {
+    const an = m => Math.atan2(m[1], m[0]), P = [], I = new Set(), J = new Set();
+    c.slots.forEach((s, i) => { const a = an(slotGeo(c, s).m); old.forEach((o, j) => { let d = Math.abs(a - an(o.m)); if (d > Math.PI) d = 2 * Math.PI - d; if (d < 1.2) P.push([d, i, j]); }); });
+    P.sort((a, b) => a[0] - b[0]).forEach(([, i, j]) => { if (I.has(i) || J.has(j)) return; I.add(i); J.add(j); c.slots[i].id = old[j].id; c.slots[i].w = old[j].w; });
   }
   /* 改參數：重建輪廓，切口留在原本的邊或角上 */
   function setPar(c, ch) {
     const old = { ...c.par }, q = { ...old, ...ch }, om = make(c.shape, old), nm = make(c.shape, q), o0 = Math.min(old.w, old.h), n0 = Math.min(q.w, q.h);
     const reset = c.shape === 'polygon' && (old.sides !== q.sides || (old.inner > 0) !== (q.inner > 0));
-    c.par = q; const kept = c.slots; c.rings = [nm.ring, ...c.rings.slice(1)];
-    if (reset) { const was = c.slots[0]; c.slots = []; spread(c, kept.length === (old.sides) ? q.sides : kept.length); if (was) c.slots.forEach(s => { s.a = was.a; s.w = was.w; }); return c; }
+    const kept = c.slots, was = kept.map(s => ({ id: s.id, w: s.w, m: slotGeo(c, s).m })); c.par = q; c.rings = [nm.ring, ...c.rings.slice(1)];
+    if (reset) { c.slots = []; spread(c, kept.length === old.sides ? q.sides : kept.length); inherit(was, c); return c; }
     if (ch.inner != null) kept.forEach(s => { s.depth = Math.min(s.depth, defDepth(c)); });
     for (const s of kept) {
       s.depth = Math.round(s.depth * n0 / o0 * 100) / 100; if (s.c) continue;
@@ -188,9 +194,9 @@ const Geo = (() => {
     g = { polys, slots, box: bbox(c.rings) }; if (cache.size > 500) cache.clear(); cache.set(key, g); return g;
   }
   /* 輪廓拓撲改變時，切口依位置重新依附 */
-  function reattach(c, fn) {
+  function reattach(c, fn, far = 45) {
     const pts = c.slots.map(s => slotGeo(c, s).m), old = c.slots; fn();
-    c.slots = old.filter((s, i) => { const n = nearest(c.rings, pts[i]); s.c = n.c; s.k = n.k; s.u = n.u; return n.d < 1; });
+    c.slots = old.filter((s, i) => { const n = nearest(c.rings, pts[i]); s.c = n.c; s.k = n.k; s.u = n.u; return n.d < far; });
   }
   function crossing(ring, p, d) {
     let b = { s: 1e9 }; const f = flat(ring);
@@ -210,9 +216,53 @@ const Geo = (() => {
         const x = crossing(ring, A, g.d); if (x.s > 1e8) return; const n1 = split(ring, x.k, x.u), y = crossing(ring, B, g.d); if (y.s > 1e8) return; const n2 = split(ring, y.k, y.u);
         const L = ring.length, end = ring.indexOf(n1), keep = []; for (let k = ring.indexOf(n2); ; k = (k + 1) % L) { keep.push(ring[k]); if (k === end) break; }
         n1.o = 0; n2.i = 0; keep.push(N(A[0] + g.d[0] * g.depth, A[1] + g.d[1] * g.depth), N(B[0] + g.d[0] * g.depth, B[1] + g.d[1] * g.depth)); c.rings[s.c] = keep;
-      });
+      }, 1);
     }
     c.edited = true; return c;
+  }
+
+  /* 讓切口朝指定的本地方向 */
+  function aim(c, s, rad) {
+    const g = slotGeo(c, { ...s, a: 0 }); let a = (rad - Math.atan2(g.d[1], g.d[0])) * 180 / Math.PI; a = ((a % 360) + 540) % 360 - 180;
+    if (Math.abs(a) > 82) return false; s.a = Math.abs(a) < 1e-6 ? 0 : a; return true;
+  }
+
+  /* ---------- 對稱：ax 0 為左右（鏡射 x），1 為上下（鏡射 y），m 是對稱軸位置 ---------- */
+  const refl = (p, ax, m) => ax ? [p[0], 2 * m - p[1]] : [2 * m - p[0], p[1]], rv = (v, ax) => v ? (ax ? [v[0], -v[1]] : [-v[0], v[1]]) : 0;
+  const mirNode = (p, ax, m) => { const q = refl([p.x, p.y], ax, m); return N(q[0], q[1], rv(p.o, ax), rv(p.i, ax)); };
+  function within(p, poly) { let s = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if ((poly[i][1] > p[1]) !== (poly[j][1] > p[1]) && p[0] < (poly[j][0] - poly[i][0]) * (p[1] - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) s = !s; return s; }
+  /* 保留 side 那一半（+1 右或上，-1 左或下），鏡射成對稱 */
+  function mirror(c, ax, m, side) {
+    const old = c.slots.map(s => ({ s, g: slotGeo(c, s).m })), co = p => (ax ? p[1] : p[0]) - m, key = ax ? 'y' : 'x', outer = [], holes = [];
+    c.rings.forEach((r0, ri) => {
+      const r = cp(r0), to = ri ? holes : outer; r.forEach(p => { if (Math.abs(p[key] - m) < .6) p[key] = m; });
+      for (let k = 0; k < r.length; k++) { // 在對稱軸上插入節點
+        let pu = 0, pv = co(ev(r, k, 0).p);
+        for (let j = 1; j <= STEP; j++) {
+          const u = j / STEP, v = co(ev(r, k, u).p);
+          if (pv * v < 0 && Math.abs(pv) > 1e-6 && Math.abs(v) > 1e-6) { let a = pu, b = u; for (let t = 0; t < 40; t++) { const z = (a + b) / 2; if (co(ev(r, k, z).p) * pv > 0) a = z; else b = z; } const n = split(r, k, (a + b) / 2); n[key] = m; break; }
+          if (Math.abs(v) > 1e-6) { pu = u; pv = v; } // 取樣點剛好落在軸上時，留給下一點判斷
+        }
+      }
+      const on = r.map((p, i) => Math.abs(p[key] - m) < 1e-9 ? i : -1).filter(i => i >= 0);
+      if (on.length < 2) { const q = flat(r).map(z => co(z.p)).reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a, 0); if (Math.sign(q) === side) to.push(r, r.map(p => mirNode(p, ax, m)).reverse()); return; }
+      on.forEach((a, i) => {
+        const b = on[(i + 1) % on.length], arc = []; for (let k = a; ; k = (k + 1) % r.length) { arc.push(cp(r[k])); if (k === b && arc.length > 1) break; }
+        const mid = arc.length > 2 ? co([arc[1].x, arc[1].y]) : co(ev(r, a, .5).p); if (Math.abs(mid) < 1e-6 || Math.sign(mid) !== side) return;
+        const f = arc[0], l = arc[arc.length - 1]; f.i = rv(f.o, ax); l.o = rv(l.i, ax); to.push([...arc, ...arc.slice(1, -1).reverse().map(p => mirNode(p, ax, m))]);
+      });
+    });
+    if (!outer.length) return false;
+    outer.sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a))); const main = outer[0], poly = flat(main).map(q => q.p);
+    c.rings = orient([main, ...[...outer.slice(1), ...holes].filter(r => within(flat(r)[0].p, poly))]); c.edited = true;
+    const spare = [], keep = []; for (const o of old) { const d = co(o.g); if (Math.abs(d) < 1) keep.push({ ...o, axis: true }); else (Math.sign(d) === side ? keep : spare).push(o); }
+    const at = (s, p) => { const n = nearest(c.rings, p); return { ...s, c: n.c, k: n.k, u: n.u }; }; c.slots = [];
+    for (const o of keep) {
+      c.slots.push(at(o.axis ? { ...o.s, a: 0 } : o.s, o.g)); if (o.axis) continue;
+      const p = refl(o.g, ax, m); let j = -1, bd = 50; spare.forEach((q, i) => { const d = hyp(q.g[0] - p[0], q.g[1] - p[1]); if (d < bd) { bd = d; j = i; } });
+      c.slots.push(at({ ...o.s, id: j >= 0 ? spare.splice(j, 1)[0].s.id : uid(), a: -o.s.a }, p));
+    }
+    return true;
   }
 
   /* ---------- 平滑：Schneider 曲線擬合，保留尖角 ---------- */
@@ -269,5 +319,5 @@ const Geo = (() => {
     try { const k = bake(cp(c)), a = k.rings.reduce((s, r) => s + ringArea(r), 0); if (Math.abs(a - sum) < sum * .004) return k.rings.map(ringPath).join(''); } catch (e) { /* 改用折線 */ }
     return polyPath(g.polys);
   }
-  return { N, env, cp, uid, clamp, ev, flat, area, ringArea, reverse, orient, bbox, size, transform, scale, centre, nearest, split, DEF, make, spread, setPar, card, newSlot, defDepth, slotW, slotGeo, slotRect, geom, reattach, bake, smoothRing, toggleNode, fromStroke, ringPath, polyPath, flatPath };
+  return { N, env, cp, uid, clamp, ev, flat, area, ringArea, reverse, orient, bbox, size, transform, scale, centre, nearest, split, DEF, make, spread, setPar, card, newSlot, defDepth, slotW, slotGeo, slotRect, geom, reattach, bake, aim, inherit, refl, rv, mirNode, mirror, smoothRing, toggleNode, fromStroke, ringPath, polyPath, flatPath };
 })();

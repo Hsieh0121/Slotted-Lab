@@ -32,7 +32,7 @@
 <main>
 <section id="card" aria-label="卡片視窗">
   <div class="strip lilac"><h2>卡片</h2><div class="tools" id="tools">
-    <button data-t="sel" title="V">選取</button><button data-t="free" title="P">徒手畫</button><button data-t="cut" title="K"><svg viewBox="0 0 18 18"><path d="M2 16 11 7l3 3-4 4zM11 7l4-5 1 6-2 2"/></svg>刀</button><button data-t="add" title="A">加節點</button><button id="smooth" title="S">平滑</button><button class="ex" data-ex="card" aria-label="放大卡片視窗" title="放大"><svg viewBox="0 0 18 18"><path d="M11 2h5v5M7 16H2v-5M16 2l-6 6M2 16l6-6"/></svg></button></div></div>
+    <button data-t="sel" title="V">選取</button><button data-t="free" title="P">徒手畫</button><button data-t="cut" title="K"><svg viewBox="0 0 18 18"><path d="M2 16 11 7l3 3-4 4zM11 7l4-5 1 6-2 2"/></svg>刀</button><button data-t="add" title="A">加節點</button><button id="smooth" title="S">平滑</button><button id="sym" title="X" aria-pressed="false">對稱</button><button class="ex" data-ex="card" aria-label="放大卡片視窗" title="放大"><svg viewBox="0 0 18 18"><path d="M11 2h5v5M7 16H2v-5M16 2l-6 6M2 16l6-6"/></svg></button></div></div>
   <div class="stages">
     <div class="plan"><svg id="ed" tabindex="0" aria-label="平面輪廓編輯區"></svg><p class="tip" id="tip"></p><div class="chips" id="chips"></div></div>
     <div class="pv" id="pv"><div class="views"><button data-pv="iso">等角</button><button data-pv="front">正面</button></div><p>拖曳自由旋轉</p></div>
@@ -44,7 +44,7 @@
         <label><span>位置</span><input type="range" id="sU" min="0" max="100"><input type="number" class="v" id="sUn" min="0" max="100" aria-label="位置數值"></label>
         <label><span>長度</span><input type="range" id="sD" min="1" max="100" step="0.5"><input type="number" class="v" id="sDn" min="1" max="400" step="0.5" aria-label="長度數值"></label>
         <label><span>角度</span><input type="range" id="sA" min="-60" max="60"><input type="number" class="v" id="sAn" min="-60" max="60" aria-label="角度數值"></label>
-        <div class="fol"><label><input type="checkbox" id="sL">寬度跟隨厚度</label><input type="number" class="box" id="sW" min="0.5" max="80" step="0.5" aria-label="切口寬度"></div>
+        <p id="sHeld" hidden>插接中，方向固定。移開卡片後可調角度。</p><div class="fol"><label><input type="checkbox" id="sL">寬度跟隨厚度</label><input type="number" class="box" id="sW" min="0.5" max="80" step="0.5" aria-label="切口寬度"></div>
         <div class="mini"><button id="sAll">套用全部</button><button id="sBake">轉成節點</button><button id="sDel">刪除</button></div></div>
         <p id="cutE">選「刀」，點輪廓就會切開。點選現有切口可調整。</p></div>
       <div class="col"><h3>三色</h3><div class="cols"><label><input type="color" id="c0">亮部</label><label><input type="color" id="c1">主色</label><label><input type="color" id="c2">暗部</label></div></div>
