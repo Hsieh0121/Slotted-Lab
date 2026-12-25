@@ -62,35 +62,83 @@ const ImportSVG = (() => {
     if (doc.querySelector('parsererror') || svg.localName !== 'svg') throw new Error('這個檔案不是有效的 SVG');
     const rules = []; doc.querySelectorAll('style').forEach(s => { for (const [, sel, body] of s.textContent.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)) rules.push([sel.trim(), body]); });
     const decl = b => Object.fromEntries((b || '').split(';').map(x => { const i = x.indexOf(':'); return [x.slice(0, i).trim(), x.slice(i + 1).replace('!important', '').trim()]; }).filter(x => x[0]));
-    const style = (e, up) => { const st = { ...up }, keys = ['fill', 'stroke', 'fill-rule', 'display', 'visibility']; for (const k of keys) if (e.hasAttribute(k)) st[k] = e.getAttribute(k); for (const [sel, body] of rules) { let m = false; try { m = e.matches(sel); } catch (x) { /* 不支援的選擇器 */ } if (m) Object.assign(st, decl(body)); } Object.assign(st, decl(e.getAttribute('style'))); if (st.fill === 'inherit') st.fill = up.fill; if (st.fill === 'currentColor') st.fill = '#111'; return st; };
+    const style = (e, up) => { const st = { ...up }, keys = ['fill', 'stroke', 'stroke-width', 'fill-rule', 'display', 'visibility']; for (const k of keys) if (e.hasAttribute(k)) st[k] = e.getAttribute(k); for (const [sel, body] of rules) { let m = false; try { m = e.matches(sel); } catch (x) { /* 不支援的選擇器 */ } if (m) Object.assign(st, decl(body)); } Object.assign(st, decl(e.getAttribute('style'))); if (st.fill === 'inherit') st.fill = up.fill; if (st.fill === 'currentColor') st.fill = '#111'; return st; };
     const skip = new Set(['defs', 'clipPath', 'mask', 'symbol', 'marker', 'pattern', 'linearGradient', 'radialGradient', 'filter', 'style', 'title', 'desc', 'metadata', 'script', 'foreignObject']);
-    (function walk(e, m, up, depth) {
+    /* 圖層、畫板這類外框不算群組，往內再找一層 */
+    const wrap = e => { const label = (e.getAttribute('data-name') || e.getAttribute('id') || '').trim(), cls = e.getAttribute('class') || ''; return /^(layer|圖層|图层|ebene|calque|artboard|page|工作區域)[\s_\-\d]*/i.test(label) || e.getAttributeNS('http://www.inkscape.org/namespaces/inkscape', 'groupmode') === 'layer' || /\bframe-|frame-container/.test(cls) || !!e.querySelector(':scope > .frame-children, :scope > g > .frame-children') || /^url\(["']?#clip\d+_/.test(e.getAttribute('clip-path') || ''); };
+    const title = e => { const s = (e.getAttribute('data-name') || e.getAttributeNS('http://www.inkscape.org/namespaces/inkscape', 'label') || e.getAttribute('id') || '').replace(/_x([0-9A-F]{2,4})_/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/_/g, ' ').trim(); return !s || s.length > 24 || /^(shape-|g\d|path\d|rect\d|svg|vector|union|group \d*$|群組|群组|[0-9a-f-]{8,}$)/i.test(s) ? '' : s; };
+    let units = 0;
+    (function walk(e, m, up, depth, unit) {
       const t = e.localName; if (skip.has(t) && depth) { if (t === 'foreignObject') note.add('嵌入內容'); return; }
       const st = style(e, up); if (st.display === 'none') return; if (e.hasAttribute('mask') || e.hasAttribute('clip-path')) note.add('遮罩'); if (e.hasAttribute('filter')) note.add('特效');
       m = mulM(m, matrix(e.getAttribute('transform')));
-      if (t === 'use') { const id = (e.getAttribute('href') || e.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '').slice(1), r = id && doc.getElementById(id); if (r && depth < 12) { m = mulM(m, [1, 0, 0, 1, num(e, 'x'), num(e, 'y')]); if (r.localName === 'symbol') [...r.children].forEach(k => walk(k, m, st, depth + 1)); else walk(r, m, st, depth + 1); } return; }
+      if (!unit && depth && (t === 'use' || (t === 'g' && !wrap(e)) || toPath(e))) unit = { id: units++, name: title(e) };
+      if (t === 'use') { const id = (e.getAttribute('href') || e.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '').slice(1), r = id && doc.getElementById(id); if (r && depth < 12) { m = mulM(m, [1, 0, 0, 1, num(e, 'x'), num(e, 'y')]); if (r.localName === 'symbol') [...r.children].forEach(k => walk(k, m, st, depth + 1, unit)); else walk(r, m, st, depth + 1, unit); } return; }
       if (t === 'image') { note.add('點陣圖'); return; } if (t === 'text') { note.add('文字，請先轉外框'); return; }
       const d = toPath(e);
       if (d && st.visibility !== 'hidden') {
         const none = st.fill === 'none' || st.fill === 'transparent', line = none && st.stroke && st.stroke !== 'none'; if (none && !line) return;
         let color = none ? hex(st.stroke) : hex(st.fill ?? '#000'); if (!none && /url\(/.test(st.fill || '')) { note.add('漸層'); color = null; }
-        const subs = parsePath(d).filter(s => s.nodes.length > 2 || (s.nodes.length === 2 && s.nodes.some(n => n.i || n.o))); if (!subs.length) return;
-        subs.forEach(s => transform([s.nodes], p => [m[0] * p[0] + m[2] * p[1] + m[4], -(m[1] * p[0] + m[3] * p[1] + m[5])], v => [m[0] * v[0] + m[2] * v[1], -(m[1] * v[0] + m[3] * v[1])]));
+        const subs = parsePath(d).filter(s => s.nodes.length > 2 || (s.nodes.length === 2 && s.nodes.some(n => n.i || n.o))); if (!subs.length && !line) return;
+        const thin = line ? parsePath(d) : []; [...subs, ...thin].forEach(s => transform([s.nodes], p => [m[0] * p[0] + m[2] * p[1] + m[4], -(m[1] * p[0] + m[3] * p[1] + m[5])], v => [m[0] * v[0] + m[2] * v[1], -(m[1] * v[0] + m[3] * v[1])]));
         const open = subs.some(s => !s.closed), R = subs.map(s => ({ n: s.nodes, f: flat(s.nodes).map(q => q.p), a: ringArea(s.nodes) })).filter(r => Math.abs(r.a) > 1e-6).sort((a, b) => Math.abs(b.a) - Math.abs(a.a)), tops = [];
         const eo = st['fill-rule'] === 'evenodd';
         R.forEach((r, i) => { const par = R.slice(0, i).filter(o => inside(r.f[0], o.f)), w = par.reduce((s, o) => s + Math.sign(o.a), 0), solidOut = eo ? par.length % 2 === 1 : w !== 0, solidIn = eo ? par.length % 2 === 0 : w + Math.sign(r.a) !== 0; if (!solidOut && solidIn) { r.holes = []; tops.push(r); } else if (solidOut && !solidIn) { const o = par.reverse().find(o => o.holes); if (o) o.holes.push(r.n); } });
-        tops.forEach(r => found.push({ rings: [r.n, ...r.holes], color, open, line, rect: t === 'rect', name: e.getAttribute('id') || '' }));
+        const el = {}, sw = parseFloat(st['stroke-width'] ?? 1) * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1; if (line) el.stroke = { subs: thin, w: sw };
+        tops.forEach(r => found.push({ rings: [r.n, ...r.holes], color, open, line, el, unit, rect: t === 'rect' }));
+        if (line && !tops.length) found.push({ rings: null, color, open, line, el, unit });
       }
-      [...e.children].forEach(k => walk(k, m, st, depth + 1));
-    })(svg, [1, 0, 0, 1, 0, 0], {}, 0);
+      [...e.children].forEach(k => walk(k, m, st, depth + 1, unit));
+    })(svg, [1, 0, 0, 1, 0, 0], {}, 0, null);
     /* 略過鋪滿畫板的背景矩形 */
     const vb = (svg.getAttribute('viewBox') || `0 0 ${num(svg, 'width')} ${num(svg, 'height')}`).split(/[\s,]+/).map(Number);
-    if (found.length > 1 && found[0].rect) { const b = bbox(found[0].rings); if (Math.abs(b[2] - b[0] - vb[2]) < vb[2] * .01 && Math.abs(b[3] - b[1] - vb[3]) < vb[3] * .01) { found.shift(); note.add('畫板背景'); } }
-    if (!found.length) throw new Error('沒有找到可用的封閉圖形' + (note.size ? '。略過了：' + [...note].join('、') : ''));
-    const list = found.slice(0, 40); if (found.length > 40) note.add(`第 41 個之後的 ${found.length - 40} 個圖形`);
-    const big = Math.max(...list.map(s => { const b = bbox(s.rings); return Math.max(b[2] - b[0], b[3] - b[1]); })), k = 120 / big;
-    list.forEach(s => { Geo.scale(s.rings, k, k); Geo.centre(s.rings); orient(s.rings); s.rings = s.rings.map(r => r.length > 260 ? smoothRing(r, .5) : r); });
-    return { shapes: list.filter(s => Math.abs(ringArea(s.rings[0])) > 1), skipped: [...note], opened: list.filter(s => s.open).length, lines: list.filter(s => s.line).length };
+    if (found.length > 1 && found[0].rect && found[0].rings) { const b = bbox(found[0].rings); if (Math.abs(b[2] - b[0] - vb[2]) < vb[2] * .01 && Math.abs(b[3] - b[1] - vb[3]) < vb[3] * .01) { found.shift(); note.add('畫板背景'); } }
+    const solo = found.filter(s => s.rings); if (!solo.length) throw new Error('沒有找到可用的封閉圖形' + (note.size ? '。略過了：' + [...note].join('、') : ''));
+    const by = new Map(); found.forEach(s => { const k = s.unit?.id ?? -1; if (!by.has(k)) by.set(k, []); by.get(k).push(s); });
+    const groups = [...by.values()].filter(g => g.some(s => s.rings));
+    return { count: { split: solo.length, group: groups.length }, make: mode => finish(mode === 'group' ? groups : mode === 'one' ? [found] : solo.map(s => [s]), new Set(note), mode) };
+  }
+  const dims = g => { const b = bbox(g.flatMap(s => s.rings || s.el.stroke.subs.map(x => x.nodes))); return Math.max(b[2] - b[0], b[3] - b[1]); };
+  function finish(sets, note, mode) {
+    if (sets.length > 40) { note.add(`第 41 張之後的 ${sets.length - 40} 張`); sets = sets.slice(0, 40); }
+    sets = sets.map(g => g.map(s => ({ ...s, rings: s.rings && Geo.cp(s.rings), el: s.el.stroke ? { key: s.el, stroke: { w: s.el.stroke.w, subs: Geo.cp(s.el.stroke.subs) } } : { key: s.el } })));
+    const k = 120 / Math.max(...sets.map(dims)), shapes = sets.map(g => { const seen = new Set(); g.forEach(s => { if (s.rings) Geo.scale(s.rings, k, k); const st = s.el.stroke; if (st) { Geo.scale(st.subs.map(x => x.nodes), k, k); st.w *= k; } }); return merge(g, mode); }).filter(Boolean), all = sets.flat();
+    return { shapes, skipped: [...note], opened: mode === 'split' ? all.filter(s => s.open).length : 0, lines: mode === 'split' ? all.filter(s => s.line).length : 0 };
+  }
+  const tidy = rings => rings.map(r => r.length > 260 ? smoothRing(r, .5) : r);
+  /* 筆畫轉成有寬度的色塊 */
+  function ribbon({ subs, w }) {
+    const q = v => Math.round(v * 1e3) / 1e3, h = Math.max(w, .4) / 2, bits = [];
+    for (const s of subs) {
+      const f = flat(s.nodes).map(z => z.p), P = s.closed ? [...f, f[0]] : f.filter((_, i, a) => i <= a.length - 1).slice(0, lastOpen(s.nodes));
+      P.forEach((a, i) => { const b = P[i + 1]; if (b) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > 1e-6) { const n = [-(b[1] - a[1]) / L * h, (b[0] - a[0]) / L * h]; bits.push([[[a[0] + n[0], a[1] + n[1]], [a[0] - n[0], a[1] - n[1]], [b[0] - n[0], b[1] - n[1]], [b[0] + n[0], b[1] + n[1]]].map(p => p.map(q))]); } } if (i && b) bits.push([Array.from({ length: 10 }, (_, t) => [q(a[0] + h * Math.cos(t * .6283)), q(a[1] + h * Math.sin(t * .6283))])]); });
+    }
+    if (!bits.length) return []; try { return Geo.norm(polygonClipping.union(...bits)); } catch (e) { return []; }
+  }
+  /* 沒有封閉的線：flat 會把尾端接回起點，這裡去掉那一段 */
+  const lastOpen = nodes => flat(nodes).findIndex(z => z.k === nodes.length - 1) + 1;
+  const lineRings = polys => ({ rings: [...polys.map(p => p[0]), ...polys.flatMap(p => p.slice(1))].map(r => r.map(p => N(p[0], p[1]))), outs: polys.length });
+  /* 一組圖形合成一張卡片：外形取聯集，其餘圖形成為表面的色塊 */
+  function merge(g, mode) {
+    const name = mode === 'group' ? g[0].unit?.name || '' : '', fills = g.filter(s => s.rings && !s.line);
+    if (g.length === 1 && g[0].rings) { const s = g[0]; Geo.centre(s.rings); const rings = tidy(orient(s.rings)); return Math.abs(ringArea(rings[0])) > 1 ? { rings, outs: 1, color: s.color, name } : null; }
+    const layers = [], done = new Set();
+    for (const s of g) {
+      if (s.line && fills.length) { if (done.has(s.el.key)) continue; done.add(s.el.key); const p = ribbon(s.el.stroke); if (p.length) layers.push({ ...lineRings(p), color: s.color, polys: p, thin: true }); }
+      else if (s.rings) { orient(s.rings); layers.push({ rings: s.rings, outs: 1, color: s.color, polys: Geo.norm(Geo.region(s.rings, 1)) }); }
+    }
+    const A = ps => ps.reduce((t, p) => t + p.reduce((u, r) => u + area(r), 0), 0), solid = layers.filter(l => !l.thin && l.polys.length); if (!solid.length) return null;
+    let U; try { U = Geo.norm(polygonClipping.union(...solid.map(l => l.polys))); } catch (e) { return null; }
+    for (const l of layers) if (l.thin) try { if (A(Geo.norm(polygonClipping.difference(l.polys, U))) > A(l.polys) * .6) { l.out = true; U = Geo.norm(polygonClipping.union(U, l.polys)); } } catch (e) { /* 只當作色塊 */ }
+    const total = A(U), big = solid.reduce((a, b) => A(b.polys) > A(a.polys) ? b : a); let rings, outs;
+    if (Math.abs(total - A(big.polys)) < total * .002) { rings = Geo.cp(big.rings); outs = 1; }
+    else {
+      const src = layers.filter(l => !l.thin || l.out).flatMap(l => l.rings), list = [...U.map(p => p[0]), ...U.flatMap(p => p.slice(1))]; outs = U.length;
+      rings = list.map(r => { let t = null; try { t = Geo.trace(r, src); } catch (e) { /* 改用折線 */ } return t && t.length > 1 && Math.abs(Math.abs(ringArea(t)) - Math.abs(area(r))) < Math.abs(area(r)) * .01 + .05 ? t : r.map(p => N(p[0], p[1])); });
+    }
+    const main = big.color, art = layers.filter((l, i) => !(i === 0 && l === big)).map(l => ({ rings: l.rings, outs: l.outs, color: l.color || '#111111' }));
+    const plain = art.every(a => a.color === main), b = bbox(rings), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, mv = R => transform(R, p => [p[0] - cx, p[1] - cy], v => v);
+    mv(rings); art.forEach(a => mv(a.rings)); return total > 1 ? { rings: tidy(orient(rings, outs)), outs, color: main, name, art: plain ? [] : art } : null;
   }
   return { read };
 })();

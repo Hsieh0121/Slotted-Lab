@@ -83,3 +83,4 @@ dialog{border:var(--b);border-radius:3px;box-shadow:var(--ex);padding:20px 22px;
 @media(max-width:1240px){.tools{gap:8px}.tools button{padding:0 9px;font-size:14px}.g{padding:0 14px}.hist{padding:0 12px 4px}.files{padding:0 14px 4px}h1{padding:0 14px;font-size:19px}}
 @media(max-width:1000px){#app[data-view=both] main{grid-template-columns:minmax(0,1fr)}#app[data-view=both] #space{display:none}main{grid-template-columns:minmax(0,1fr)}.check{display:none}#app{grid-template-rows:auto minmax(0,1fr) 172px}header{flex-wrap:wrap}h1{height:52px}.g{flex:1 1 220px;height:52px;border-right:0}.hist,.files{height:56px}#item{width:210px}.strip{overflow-x:auto}.tools{justify-content:flex-start}.pv{width:34%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.pickm{display:grid;gap:4px;margin-bottom:20px}.pickm button{justify-content:flex-start}.pickm span{font-size:13px;margin:4px 0 10px}

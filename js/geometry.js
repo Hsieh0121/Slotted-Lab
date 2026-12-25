@@ -31,7 +31,11 @@ const Geo = (() => {
   const area = r => { let s = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; s += p[0] * q[1] - q[0] * p[1]; } return s / 2; };
   const ringArea = r => area(flat(r).map(q => q.p));
   function reverse(ring) { ring.reverse(); ring.forEach(p => { [p.i, p.o] = [p.o, p.i]; }); return ring; }
-  function orient(rings) { rings.forEach((r, i) => { if ((ringArea(r) > 0) !== (i === 0)) reverse(r); }); return rings; }
+  /* 前 outs 圈是外輪廓，其餘是孔洞。群組匯入的卡片可以有多塊外輪廓 */
+  function orient(rings, outs = 1) { rings.forEach((r, i) => { if ((ringArea(r) > 0) !== (i < outs)) reverse(r); }); return rings; }
+  const round4 = r => r.map(p => [Math.round(p[0] * 1e4) / 1e4, Math.round(p[1] * 1e4) / 1e4]), outsOf = c => c.outs || 1;
+  const norm = polys => polys.filter(p => Math.abs(area(p[0])) > .02).map(p => p.map((r, i) => { r = r.slice(); const a = r[0], b = r[r.length - 1]; if (a[0] === b[0] && a[1] === b[1]) r.pop(); if ((area(r) > 0) !== (i === 0)) r.reverse(); return r; }));
+  function region(rings, outs) { const f = rings.map(r => round4(flat(r).map(q => q.p))); try { return pc.difference(f.slice(0, outs).map(r => [r]), ...f.slice(outs).map(r => [r])); } catch (e) { return f.slice(0, outs).map(r => [r]); } }
   function bbox(rings) {
     let b = [1e9, 1e9, -1e9, -1e9];
     for (const r of rings) for (const { p } of flat(r)) b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])];
@@ -127,11 +131,11 @@ const Geo = (() => {
   const newSlot = (c, k, u, depth) => ({ id: uid(), c, k, u, depth, a: 0, w: null });
   /* 切口長度上限：避免多個切口在中心相交，把卡片切斷 */
   function cap(c, n) {
-    const [w, h] = size([c.rings[0]]); let R = Math.min(w, h) / 2;
+    const [w, h] = size(c.rings); let R = Math.min(w, h) / 2;
     if (c.shape === 'triangle') R *= .667; if (c.shape === 'polygon') R *= Math.cos(Math.PI / c.par.sides) * (1 - c.par.inner / 100);
     return n < 5 && !(c.par?.inner > 0) ? 1e9 : Math.max(4, Math.floor(R - n * (env.T + env.clear) / 6.28 - 5));
   }
-  const defDepth = c => { const [w, h] = size([c.rings[0]]), d = Math.round(.28 * Math.min(w, h)); return c.edited ? d : Math.min(d, cap(c, defCount(c.shape, c.par))); };
+  const defDepth = c => { const [w, h] = size(c.rings), d = Math.round(.28 * Math.min(w, h)); return c.edited ? d : Math.min(d, cap(c, defCount(c.shape, c.par))); };
   const defCount = (shape, q) => shape === 'circle' ? 4 : shape === 'square' ? 4 : shape === 'triangle' ? 3 : shape === 'polygon' ? q.sides : 0;
   function spread(c, n) { // 平均分配 n 個切口
     const g = make(c.shape, c.par), old = c.slots.map(s => ({ id: s.id, w: s.w, m: c.rings[s.c] ? slotGeo(c, s).m : [0, 0] })), done = () => { inherit(old, c); return c; }, d = Math.min(c.slots[0]?.depth || defDepth(c), cap(c, n)); c.slots = [];
@@ -184,14 +188,12 @@ const Geo = (() => {
   }
   const cache = new Map();
   function geom(c) {
-    const key = JSON.stringify([c.rings, c.slots, env.T, env.clear]); let g = cache.get(key); if (g) return g;
-    const snap = r => r.map(p => [Math.round(p[0] * 1e4) / 1e4, Math.round(p[1] * 1e4) / 1e4]), base = c.rings.map(r => flat(r).map(q => q.p)), slots = c.slots.map(s => slotGeo(c, s));
-    let polys; try { polys = pc.difference(base.map(snap), ...slots.map(s => [snap(slotRect(s))])); } catch (e) { polys = [base]; }
-    polys = polys.filter(p => Math.abs(area(p[0])) > .5).map(p => p.map((r, i) => {
-      r = r.slice(); const a = r[0], b = r[r.length - 1]; if (a[0] === b[0] && a[1] === b[1]) r.pop();
-      if ((area(r) > 0) !== (i === 0)) r.reverse(); return r;
-    }));
-    g = { polys, slots, box: bbox(c.rings) }; if (cache.size > 500) cache.clear(); cache.set(key, g); return g;
+    const key = JSON.stringify([c.rings, c.outs, c.art, c.slots, env.T, env.clear]); let g = cache.get(key); if (g) return g;
+    const slots = c.slots.map(s => slotGeo(c, s)), base = region(c.rings, outsOf(c));
+    let polys; try { polys = slots.length ? pc.difference(base, ...slots.map(s => [round4(slotRect(s))])) : base; } catch (e) { polys = base; }
+    polys = norm(polys).filter(p => Math.abs(area(p[0])) > .5);
+    const art = (c.art || []).map(a => { let q = []; try { q = norm(pc.intersection(region(a.rings, a.outs || 1), polys)); } catch (e) { /* 略過無法裁切的色塊 */ } return { color: a.color, polys: q }; }).filter(a => a.polys.length);
+    g = { polys, slots, art, box: bbox(c.rings) }; if (cache.size > 500) cache.clear(); cache.set(key, g); return g;
   }
   /* 輪廓拓撲改變時，切口依位置重新依附 */
   function reattach(c, fn, far = 45) {
@@ -235,7 +237,7 @@ const Geo = (() => {
   function mirror(c, ax, m, side) {
     const old = c.slots.map(s => ({ s, g: slotGeo(c, s).m })), co = p => (ax ? p[1] : p[0]) - m, key = ax ? 'y' : 'x', outer = [], holes = [];
     c.rings.forEach((r0, ri) => {
-      const r = cp(r0), to = ri ? holes : outer; r.forEach(p => { if (Math.abs(p[key] - m) < .6) p[key] = m; });
+      const r = cp(r0), to = ri >= outsOf(c) ? holes : outer; r.forEach(p => { if (Math.abs(p[key] - m) < .6) p[key] = m; });
       for (let k = 0; k < r.length; k++) { // 在對稱軸上插入節點
         let pu = 0, pv = co(ev(r, k, 0).p);
         for (let j = 1; j <= STEP; j++) {
@@ -253,8 +255,9 @@ const Geo = (() => {
       });
     });
     if (!outer.length) return false;
-    outer.sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a))); const main = outer[0], poly = flat(main).map(q => q.p);
-    c.rings = orient([main, ...[...outer.slice(1), ...holes].filter(r => within(flat(r)[0].p, poly))]); c.edited = true;
+    outer.sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a))); const tops = [], inner = holes.slice(), hit = r => tops.some(t => within(flat(r)[0].p, flat(t).map(q => q.p)));
+    for (const r of outer) (hit(r) ? inner : tops).push(r);
+    c.rings = orient([...tops, ...inner.filter(hit)], tops.length); c.outs = tops.length; c.edited = true;
     const spare = [], keep = []; for (const o of old) { const d = co(o.g); if (Math.abs(d) < 1) keep.push({ ...o, axis: true }); else (Math.sign(d) === side ? keep : spare).push(o); }
     const at = (s, p) => { const n = nearest(c.rings, p); return { ...s, c: n.c, k: n.k, u: n.u }; }; c.slots = [];
     for (const o of keep) {
@@ -319,5 +322,23 @@ const Geo = (() => {
     try { const k = bake(cp(c)), a = k.rings.reduce((s, r) => s + ringArea(r), 0); if (Math.abs(a - sum) < sum * .004) return k.rings.map(ringPath).join(''); } catch (e) { /* 改用折線 */ }
     return polyPath(g.polys);
   }
-  return { N, env, cp, uid, clamp, ev, flat, area, ringArea, reverse, orient, bbox, size, transform, scale, centre, nearest, split, DEF, make, spread, setPar, card, newSlot, defDepth, slotW, slotGeo, slotRect, geom, reattach, bake, aim, inherit, refl, rv, mirNode, mirror, smoothRing, toggleNode, fromStroke, ringPath, polyPath, flatPath };
+  /* 依面向把聯集邊界還原成來源的貝茲線段，曲線不會變成折線。src 是來源輪廓，poly 是聯集後的一圈點 */
+  function trace(poly, src) {
+    const E = src.flatMap((r, ri) => { const f = flat(r); return f.map((q, i) => { const n = f[(i + 1) % f.length].p; return { ri, k: q.k, u: q.u, e: q.e, a: q.p, b: n, x0: Math.min(q.p[0], n[0]) - .01, x1: Math.max(q.p[0], n[0]) + .01, y0: Math.min(q.p[1], n[1]) - .01, y1: Math.max(q.p[1], n[1]) + .01 }; }); });
+    const par = (e, p) => { const dx = e.b[0] - e.a[0], dy = e.b[1] - e.a[1], L = dx * dx + dy * dy || 1, s = ((p[0] - e.a[0]) * dx + (p[1] - e.a[1]) * dy) / L; return [s, hyp(e.a[0] + dx * s - p[0], e.a[1] + dy * s - p[1])]; };
+    const runs = [];
+    poly.forEach((p, i) => {
+      const q = poly[(i + 1) % poly.length]; let best = null, m = .02;
+      for (const e of E) { if (p[0] < e.x0 || p[0] > e.x1 || p[1] < e.y0 || p[1] > e.y1 || q[0] < e.x0 || q[0] > e.x1 || q[1] < e.y0 || q[1] > e.y1) continue; const [s, d] = par(e, p), [t, g] = par(e, q); if (d + g < m) { m = d + g; best = { ri: e.ri, k: e.k, u0: clamp(e.u + (e.e - e.u) * s, 0, 1), u1: clamp(e.u + (e.e - e.u) * t, 0, 1), p, q }; } }
+      if (!best) best = { ri: -1, p, q }; const l = runs[runs.length - 1];
+      if (l && best.ri >= 0 && l.ri === best.ri && l.k === best.k && Math.abs(l.u1 - best.u0) < .004 && (l.u1 - l.u0) * (best.u1 - best.u0) > 0) { l.u1 = best.u1; l.q = q; } else runs.push(best);
+    });
+    if (runs.length > 2) { const a = runs[0], l = runs[runs.length - 1]; if (a.ri >= 0 && a.ri === l.ri && a.k === l.k && Math.abs(l.u1 - a.u0) < .004 && (l.u1 - l.u0) * (a.u1 - a.u0) > 0) { a.u0 = l.u0; a.p = l.p; runs.pop(); } }
+    const cut = r => { // 取出 u0 到 u1 的一段，回傳兩個控制向量
+      const s = src[r.ri]; if (r.ri < 0 || isLine(s[r.k], s[(r.k + 1) % s.length])) return [0, 0];
+      const A = ev(s, r.k, r.u0), B = ev(s, r.k, r.u1), h = r.u1 - r.u0; return [[A.t[0] * h, A.t[1] * h], [-B.t[0] * h, -B.t[1] * h]];
+    }, C = runs.map(cut);
+    return runs.map((r, i) => N(r.p[0], r.p[1], C[(i + C.length - 1) % C.length][1], C[i][0]));
+  }
+  return { region, norm, trace, within, outsOf, N, env, cp, uid, clamp, ev, flat, area, ringArea, reverse, orient, bbox, size, transform, scale, centre, nearest, split, DEF, make, spread, setPar, card, newSlot, defDepth, slotW, slotGeo, slotRect, geom, reattach, bake, aim, inherit, refl, rv, mirNode, mirror, smoothRing, toggleNode, fromStroke, ringPath, polyPath, flatPath };
 })();
