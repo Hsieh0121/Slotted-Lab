@@ -5,7 +5,7 @@ const Asm = (() => {
   const clean = M => M.map(v => v.map(x => Math.abs(x - Math.round(x)) < 1e-6 ? Math.round(x) : x));
   const spin = (M, a) => { const c = Math.cos(a), s = Math.sin(a); return clean([add(mul(M[0], c), M[1], s), add(mul(M[1], c), M[0], -s), M[2]]); };
   const axial = v => Math.max(...v.map(Math.abs)) > .9999;
-  let cardOf = () => null;
+  let cardOf = () => null, baseOf = cardOf; // cardOf：縮放後的卡片；baseOf：原卡片
   const slots = it => geom(cardOf(it)).slots.map((s, k) => { const m = add(app(it.M, [...s.m, 0]), it.p), d = app(it.M, [...s.d, 0]); return { k, id: s.id, m, d, n: it.M[2], f: add(m, d, s.depth), depth: s.depth }; });
   /* 讓 A 的切口插入 B 的切口：槽口相對、兩面垂直、槽底相接 */
   function mate(A, ka, B, kb, flip) {
@@ -40,7 +40,7 @@ const Asm = (() => {
   function branch(L, link, id) { const seen = new Set([id]), q = [id], other = link.a === id ? link.b : link.a; while (q.length) { const x = q.pop(); for (const l of L) if (l !== link) { const y = l.a === x ? l.b : l.b === x ? l.a : null; if (y && !seen.has(y)) { seen.add(y); q.push(y); } } } return seen.has(other) ? null : seen; }
   function relink(items, L, D) { // 卡片或厚度改變後，沿插接關係重新對位
     const by = Object.fromEntries(items.map(i => [i.id, i])), done = new Set();
-    for (const k in D) { const [i, id] = k.split('|'), c = by[i] && cardOf(by[i]), s = c?.slots.find(s => s.id === id); if (s) Geo.aim(c, s, D[k]); }
+    for (const k in D) { const [i, id] = k.split('|'), c = by[i] && baseOf(by[i]), s = c?.slots.find(s => s.id === id); if (s) Geo.aim(c, s, D[k]); }
     for (const root of items) {
       if (done.has(root.id)) continue; done.add(root.id); const q = [root.id];
       while (q.length) { const id = q.shift(); for (const l of L) { const [me, ms, ot, os] = l.a === id ? [l.a, l.sa, l.b, l.sb] : l.b === id ? [l.b, l.sb, l.a, l.sa] : []; if (!me || done.has(ot) || !by[ot]) continue; const B = by[me], A = by[ot], kb = geom(cardOf(B)).slots.findIndex(s => s.id === ms), ka = geom(cardOf(A)).slots.findIndex(s => s.id === os); if (ka < 0 || kb < 0) continue; mate(A, ka, B, kb); if (l.t > .05) A.p = add(A.p, slots(B)[kb].d, -Math.min(l.t, slots(A)[ka].depth + slots(B)[kb].depth - 1)); done.add(ot); q.push(ot); } }
@@ -54,5 +54,5 @@ const Asm = (() => {
     for (const a of ia) for (const b of ib) for (let i = 0; i + 1 < a.length; i += 2) for (let j = 0; j + 1 < b.length; j += 2) if (Math.min(a[i + 1], b[j + 1]) - Math.max(a[i], b[j]) > .1) return true;
     return false;
   }
-  return { rot, clean, axial, slots, mate, toAxis, level, angles, branch, side, links, relink, clash, use: f => { cardOf = f; } };
+  return { rot, clean, axial, slots, mate, toAxis, level, angles, branch, side, links, relink, clash, use: (f, g) => { cardOf = f; baseOf = g; } };
 })();
